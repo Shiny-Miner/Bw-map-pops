@@ -69,10 +69,17 @@ enum {
 
 // gPopupTaskId (menu.h) is a free EWRAM byte whose address is defined in BPRE.ld;
 // normal EWRAM_DATA/.bss variables can't be used in this build.
+extern void task50_startmenu(u8 taskId);
+extern void Task_StartMenuHandleInput(u8 taskId);
 
 static void Task_MapNamePopUpWindow(u8 taskId);
 static void ShowMapNamePopUpWindow(u8 taskId, bool32 palIntoFadedBuffer);
 static void HideMapNamePopUpWindow(u8 taskId);
+
+static bool8 IsStartMenuTaskActive(void)
+{
+    return FuncIsActiveTask(task50_startmenu) || FuncIsActiveTask(Task_StartMenuHandleInput);
+}
 
 bool8 IsWeatherAlphaBlend(void)
 {
@@ -141,7 +148,7 @@ void ShowMapNamePopup(bool32 palIntoFadedBuffer)
     if (!FuncIsActiveTask(Task_MapNamePopUpWindow))
     {
         // New pop up window
-        taskId = CreateTask(Task_MapNamePopUpWindow, 100);
+        taskId = CreateTask(Task_MapNamePopUpWindow, 0x4F); // lower than the start menu task (0x50) so it runs first
         gPopupTaskId = taskId;
 
         if (OW_POPUP_BW_ALPHA_BLEND && !IsWeatherAlphaBlend())
@@ -174,6 +181,11 @@ void DismissMapNamePopup(void)
 
     if (taskId == TASK_NONE)
         return;
+    if (IsStartMenuTaskActive())
+    {
+        HideMapNamePopUpWindow(taskId);       // no slide-out: the menu is about to draw on BG0
+        return;
+    }
     if (gTasks[taskId].tState == STATE_PRINT)
         HideMapNamePopUpWindow(taskId);       // nothing on screen yet
     else if (gTasks[taskId].tState < STATE_SLIDE_OUT)
@@ -189,6 +201,11 @@ bool8 IsMapNamePopupTaskActive(void)
 static void Task_MapNamePopUpWindow(u8 taskId)
 {
     struct Task *task = &gTasks[taskId];
+    if (IsStartMenuTaskActive())
+    {
+        HideMapNamePopUpWindow(taskId);
+        return;
+    }
 
     switch (task->tState)
     {
@@ -238,10 +255,6 @@ static void Task_MapNamePopUpWindow(u8 taskId)
         }
         break;
     case STATE_ERASE:
-        if (task->tWindowId != WINDOW_NONE)
-            ClearStdWindowAndFrame(task->tWindowId, TRUE);
-        if (task->tWindow2Id != WINDOW_NONE)
-            ClearStdWindowAndFrame(task->tWindow2Id, TRUE);
         task->tState = STATE_END;
         break;
     case STATE_END:
@@ -256,13 +269,15 @@ static void HideMapNamePopUpWindow(u8 taskId)
 
     if (task->tWindowId != WINDOW_NONE)
     {
-        ClearStdWindowAndFrame(task->tWindowId, TRUE);
+        ClearWindowTilemap(task->tWindowId);
+        CopyWindowToVram(task->tWindowId, COPYWIN_MAP);
         RemoveWindow(task->tWindowId);
         task->tWindowId = WINDOW_NONE;
     }
     if (task->tWindow2Id != WINDOW_NONE)
     {
-        ClearStdWindowAndFrame(task->tWindow2Id, TRUE);
+        ClearWindowTilemap(task->tWindow2Id);
+        CopyWindowToVram(task->tWindow2Id, COPYWIN_MAP);
         RemoveWindow(task->tWindow2Id);
         task->tWindow2Id = WINDOW_NONE;
     }
